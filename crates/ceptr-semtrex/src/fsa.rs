@@ -65,7 +65,9 @@ pub enum StateData {
 impl StateData {
     /// Whether this state type consumes a tree node (advances cursor)
     pub fn is_consuming(&self) -> bool {
-        matches!(self, StateData::Symbol { .. } | StateData::Any | StateData::Value { .. })
+        // Not consumes the one node it covers (its out1 edge moves on like a
+        // literal's); this matters only for that edge's transition.
+        matches!(self, StateData::Symbol { .. } | StateData::Any | StateData::Value { .. } | StateData::Not)
     }
 }
 
@@ -379,10 +381,16 @@ impl Fsa {
             let frag = self.build_fragment(tree, tree.child(node, 1), level, group_id)?;
             self.states[open_id].out = frag.start;
 
+            // The close's out edge carries the transition from the group's
+            // level to whatever follows, so a group whose body ends deeper
+            // (e.g. a nested group inside a descent) pops the cursor back
+            // before the rest of the pattern. C leaves this edge
+            // TransitionNone and then fails or miscounts those matches
+            // (same choice as ceptr-js semtrex-fsa.ts).
             let close_id = self.add_state(SState {
                 data: StateData::GroupClose { open_state: open_id },
                 out: NO_STATE,
-                transition: TRANSITION_NONE,
+                transition: level,
                 out1: NO_STATE,
                 transition1: TRANSITION_NONE,
             });
@@ -434,7 +442,8 @@ impl Fsa {
                 out: NO_STATE,
                 transition: TRANSITION_NONE,
                 out1: NO_STATE,
-                transition1: TRANSITION_NONE,
+                // ~X consumes one node: its exit edge moves on like a literal's.
+                transition1: level,
             });
 
             let frag = self.build_fragment(tree, tree.child(node, 1), level, group_id)?;

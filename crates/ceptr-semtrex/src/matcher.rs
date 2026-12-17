@@ -73,33 +73,9 @@ impl MatchState {
         });
     }
 
-    fn close_group(&mut self, cursor: &[i32], tree: &Tree, root: NodeId) {
+    fn close_group(&mut self, cursor: &[i32]) {
         if let Some(mut group) = self.group_stack.pop() {
-            let start_depth = group.path.len();
-            if start_depth == 0 {
-                group.sibling_count = 1;
-            } else {
-                let d = start_depth - 1;
-                if cursor.is_empty() || cursor.len() <= d {
-                    // Cursor popped above group start - count remaining siblings
-                    if let Some(start_node) = path::get_by_path(tree, root, &group.path) {
-                        if let Some(parent) = tree.parent(start_node) {
-                            let pc = tree.children(parent) as i32;
-                            group.sibling_count = pc - group.path[d] + 1;
-                        } else {
-                            group.sibling_count = 1;
-                        }
-                    } else {
-                        group.sibling_count = 1;
-                    }
-                } else {
-                    group.sibling_count = cursor[d] - group.path[d];
-                    if group.sibling_count <= 0 {
-                        group.sibling_count = 1;
-                    }
-                }
-            }
-
+            group.sibling_count = sibling_count(&group.path, cursor);
             if let Some(parent) = self.group_stack.last_mut() {
                 parent.children.push(group);
             } else {
@@ -107,6 +83,25 @@ impl MatchState {
             }
         }
     }
+}
+
+/// Number of siblings a group covered (C `__fix`, semtrex.c:467:
+/// `p_end[d] - p[d]`). `p` is the start path, `e` the cursor when the group
+/// closed, `d` the start's index in its sibling list. Because GroupClose
+/// carries the pop out of a descent, `e` is always in `p`'s sibling list
+/// (one past the end if the group ran to the end of its parent), so this one
+/// expression covers every case and gives 0 for a group whose body consumed
+/// no node. ceptr-js uses the same rule (semtrex-match.ts, `siblingsCount`).
+fn sibling_count(p: &[i32], e: &[i32]) -> i32 {
+    if p.is_empty() {
+        return 1; // group on the matched node itself
+    }
+    let d = p.len() - 1;
+    assert!(
+        e.len() == p.len() && e[..d] == p[..d],
+        "semtrex: group closed outside its sibling list ({:?} -> {:?})", p, e
+    );
+    e[d] - p[d]
 }
 
 /// Match a data tree against a semtrex pattern.
@@ -159,6 +154,7 @@ pub fn match_fsa(fsa: &Fsa, tree: &Tree, root: NodeId) -> Option<MatchResult> {
     let mut cursor: Vec<i32> = Vec::new();
     let mut state = fsa.start;
     let mut match_state = MatchState::new();
+    let root_depth = path::get_path(tree, root).len();
 
     loop {
         if state == fsa.match_state { break; }
@@ -172,7 +168,9 @@ pub fn match_fsa(fsa: &Fsa, tree: &Tree, root: NodeId) -> Option<MatchResult> {
                 if let Some(walk_root) = bp.walk_root {
                     let mut walk_cursor = bp.walk_cursor;
                     if let Some(node) = path::path_walk(tree, walk_root, &mut walk_cursor) {
-                        let node_path = path::get_path(tree, node);
+                        // Cursors are relative to `root`; strip the root's own
+                        // path so walks work on a subtree that has a parent.
+                        let node_path = path::get_path(tree, node)[root_depth..].to_vec();
                         stack.push(BranchPoint {
                             state,
                             transition: bp.transition,
@@ -291,13 +289,19 @@ pub fn match_fsa(fsa: &Fsa, tree: &Tree, root: NodeId) -> Option<MatchResult> {
             }
 
             StateData::GroupOpen { symbol, uid } => {
-                if t.is_none() { state = NO_STATE; continue; }
+                // The group starts at the cursor even when no node is there
+                // (a zero-width group at the end of a sibling list). C fails
+                // the match in that case, which semtrex_spec.h marks as broken
+                // (testMatchStar @todo); we report the path with siblings 0,
+                // as that spec expects.
                 match_state.open_group(*uid, *symbol, &cursor);
                 state = sstate.out;
             }
 
             StateData::GroupClose { .. } => {
-                match_state.close_group(&cursor, tree, root);
+                match_state.close_group(&cursor);
+                // Carry the close's out-edge transition (see fsa.rs GroupClose).
+                apply_transition(&mut cursor, sstate.transition);
                 state = sstate.out;
             }
 
@@ -308,31 +312,13 @@ pub fn match_fsa(fsa: &Fsa, tree: &Tree, root: NodeId) -> Option<MatchResult> {
             }
 
             StateData::Not => {
-                let saved_cursor = cursor.clone();
-                let saved_match = match_state.clone();
-
-                let inner_result = try_inner_match(fsa, tree, root, &cursor, sstate.out);
-
-                if inner_result {
-                    // Inner pattern matched → NOT fails
+                // ~X covers exactly one node, so it needs a node to cover.
+                if t.is_none() || try_inner_match(fsa, tree, root, &cursor, sstate.out) {
                     state = NO_STATE;
                 } else {
-                    // Inner pattern didn't match → NOT succeeds.
-                    // Restore cursor/match state, then advance to next sibling
-                    // since NOT consumes one node (like a symbol match would).
-                    cursor = saved_cursor;
-                    match_state = saved_match;
-                    // Apply the inner pattern's first state transition so the
-                    // cursor advances past the current node.
-                    let inner_transition = fsa.states[sstate.out].transition;
-                    if inner_transition != TRANSITION_NONE {
-                        apply_transition(&mut cursor, inner_transition);
-                    } else {
-                        // Default: advance to next sibling
-                        if let Some(last) = cursor.last_mut() {
-                            *last += 1;
-                        }
-                    }
+                    // Inner pattern didn't match: NOT succeeds and consumes the
+                    // node, moving on with the out1 edge's transition.
+                    apply_transition(&mut cursor, sstate.transition1);
                     state = sstate.out1;
                 }
             }
@@ -349,6 +335,10 @@ pub fn match_fsa(fsa: &Fsa, tree: &Tree, root: NodeId) -> Option<MatchResult> {
         } else {
             Vec::new()
         };
+        // Paths are relative to `root`, the node that was matched: every
+        // consumer resolves them against that node (as C does with
+        // _t_get(match_tree, path)). For a root node this equals C's
+        // _t_get_path. ceptr-js reports the same.
         Some(MatchResult { groups })
     } else {
         None

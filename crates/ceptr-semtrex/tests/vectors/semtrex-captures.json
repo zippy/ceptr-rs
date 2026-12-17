@@ -1,0 +1,1179 @@
+{
+ "description": "Shared semtrex capture vectors for ceptr-js and ceptr-rs. Same file in both repos (ceptr-js: test/vectors/semtrex-captures.json, ceptr-rs: crates/ceptr-semtrex/tests/vectors/semtrex-captures.json). Trees are s-expressions of symbols with no surface. Paths are relative to the node that was matched ('subtree' selects a child of the built tree to match against). Expected results follow the C reference (zippy/ceptr semtrex.c) except where a vector has 'c_reference': there C differs, see 'decisions'.",
+ "decisions": {
+  "zero_width_group": "A group whose body consumes no node is reported with siblings 0 (C __fix: p_end[d]-p[d]).",
+  "zero_width_group_at_end": "At the end of a sibling list (no node at the cursor) the group still matches, with the would-be path and siblings 0. C fails the match there; semtrex_spec.h testMatchStar/testMatchQ mark that as broken and expect path /1, siblings 0.",
+  "not": "~X covers exactly one node and needs a node to cover. C's __t_match has no StateNot case and loops forever on ~.",
+  "group_close_carries_pop": "A group's close edge carries the pop out of a descent. C drops it, so /TASK/(DEEP/<g:DEEPER/.*>,A) fails in C although /TASK/(DEEP/DEEPER/.*,A) matches, and a group around a descent whose body ends in a nested group over-counts its siblings.",
+  "top_level_groups_flat": "Groups that follow each other at top level are returned as a flat list. C has no root match node, so it nests every later top-level group under the first one.",
+  "paths_relative_to_matched_node": "Capture paths are relative to the matched node. C's _t_get_path is absolute, but C's own consumers resolve the path against the matched tree (_t_get(match_tree,path), _p_fill_from_match on signal_contents), and C only ever matches root nodes, where both are equal.",
+  "walk_stays_in_subtree": "% walks only below the node it starts at (C _t_path_walk(walk_root,...)).",
+  "sibling_count_rule": "C __fix: p_end[d]-p[d], with p = start path, e = cursor when the group closed, d = len(p)-1 (1 for a group on the matched node itself). Because GroupClose carries the pop, e is always in p's sibling list, one past the end if the group ran to the end of its parent.",
+  "cursor_relative": "The match cursor is relative to the matched node, as in C, so neither a walk nor a sequence can leave that node."
+ },
+ "symbols": [
+  "TASK",
+  "A",
+  "B",
+  "C",
+  "D",
+  "DEEP",
+  "DEEPER",
+  "COMMENT",
+  "STATUS",
+  "TITLE",
+  "G1",
+  "G2",
+  "G3",
+  "g",
+  "h",
+  "c",
+  "x",
+  "RR"
+ ],
+ "vectors": [
+  {
+   "name": "spec_star_one",
+   "pattern": "/TASK/<G1:A*>",
+   "tree": "(TASK (A))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "spec_star_two",
+   "pattern": "/TASK/<G1:A*>",
+   "tree": "(TASK (A) (A))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 2,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "spec_star_none_empty_parent",
+   "pattern": "/TASK/<G1:A*>",
+   "tree": "(TASK)",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 0,
+     "children": []
+    }
+   ],
+   "c_reference": "no match"
+  },
+  {
+   "name": "spec_plus_empty",
+   "pattern": "/TASK/<G1:A+>",
+   "tree": "(TASK)",
+   "match": false,
+   "captures": []
+  },
+  {
+   "name": "spec_plus_one",
+   "pattern": "/TASK/<G1:A+>",
+   "tree": "(TASK (A))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "spec_plus_two",
+   "pattern": "/TASK/<G1:A+>",
+   "tree": "(TASK (A) (A))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 2,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "spec_q_empty",
+   "pattern": "/TASK/<G1:A?>",
+   "tree": "(TASK)",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 0,
+     "children": []
+    }
+   ],
+   "c_reference": "no match"
+  },
+  {
+   "name": "spec_q_one",
+   "pattern": "/TASK/<G1:A?>",
+   "tree": "(TASK (A))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "spec_q_two",
+   "pattern": "/TASK/<G1:A?>",
+   "tree": "(TASK (A) (A))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "spec_star_seq",
+   "pattern": "/A/(B*,C)",
+   "tree": "(A (B) (B) (B) (C))",
+   "match": true,
+   "captures": []
+  },
+  {
+   "name": "spec_descend_star",
+   "pattern": "/A/(B/C*,D)",
+   "tree": "(A (B) (D))",
+   "match": true,
+   "captures": []
+  },
+  {
+   "name": "spec_group_nested",
+   "pattern": "/TASK/(<G1:.*,<G2:.>>,D)",
+   "tree": "(TASK (A (A (B))) (B (C) (C)) (C) (D))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 3,
+     "children": [
+      {
+       "symbol": "G2",
+       "path": [
+        3
+       ],
+       "siblings": 1,
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "spec_group_repeated",
+   "pattern": "/TASK/(<G1:<G2:.>*>,D)",
+   "tree": "(TASK (A (A (B))) (B (C) (C)) (C) (D))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 3,
+     "children": [
+      {
+       "symbol": "G2",
+       "path": [
+        1
+       ],
+       "siblings": 1,
+       "children": []
+      },
+      {
+       "symbol": "G2",
+       "path": [
+        2
+       ],
+       "siblings": 1,
+       "children": []
+      },
+      {
+       "symbol": "G2",
+       "path": [
+        3
+       ],
+       "siblings": 1,
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "spec_group_final_sibling",
+   "pattern": "/TASK/(.*,<G1:C,D>)",
+   "tree": "(TASK (A (A (B))) (B (C) (C)) (C) (D))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      3
+     ],
+     "siblings": 2,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "spec_group_root",
+   "pattern": "/<G1:TASK>",
+   "tree": "(TASK (A (A (B))) (B (C) (C)) (C) (D))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [],
+     "siblings": 1,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "spec_walk_group",
+   "pattern": "/%<G1:C,D>",
+   "tree": "(TASK (A (A (B))) (B (C) (C)) (C) (D))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      3
+     ],
+     "siblings": 2,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "spec_group_multi",
+   "pattern": "/<G1:RR/((<G2:A>|<G3:B>)+)>",
+   "tree": "(RR (A) (B) (B))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [],
+     "siblings": 1,
+     "children": [
+      {
+       "symbol": "G2",
+       "path": [
+        1
+       ],
+       "siblings": 1,
+       "children": []
+      },
+      {
+       "symbol": "G3",
+       "path": [
+        2
+       ],
+       "siblings": 1,
+       "children": []
+      },
+      {
+       "symbol": "G3",
+       "path": [
+        3
+       ],
+       "siblings": 1,
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "spec_not_root_ok",
+   "pattern": "/TASK/~B",
+   "tree": "(TASK (A (A (B))) (B (C) (C)) (C) (D))",
+   "match": true,
+   "captures": [],
+   "c_reference": "C hangs (no StateNot case in __t_match)"
+  },
+  {
+   "name": "spec_not_root_fail",
+   "pattern": "/TASK/~A",
+   "tree": "(TASK (A (A (B))) (B (C) (C)) (C) (D))",
+   "match": false,
+   "captures": [],
+   "c_reference": "C hangs (no StateNot case in __t_match)"
+  },
+  {
+   "name": "rs_plus_two",
+   "pattern": "/A/(<G1:B+>)",
+   "tree": "(A (B) (B))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 2,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "rs_star_two",
+   "pattern": "/A/(<G1:B*>)",
+   "tree": "(A (B) (B))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 2,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "rs_star_zero_width",
+   "pattern": "/A/(<G1:B*>)",
+   "tree": "(A (C))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 0,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "rs_any_star",
+   "pattern": "/A/(<G1:.*>)",
+   "tree": "(A (B) (C) (D))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 3,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "rs_any_plus",
+   "pattern": "/A/(<G1:.+>)",
+   "tree": "(A (B) (C) (D))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 3,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "rs_any_plus_empty",
+   "pattern": "/A/(<G1:.+>)",
+   "tree": "(A)",
+   "match": false,
+   "captures": []
+  },
+  {
+   "name": "rs_plus_then_c_2",
+   "pattern": "/A/(<G1:B+>,C)",
+   "tree": "(A (B) (B) (C))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 2,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "rs_plus_then_c_3",
+   "pattern": "/A/(<G1:B+>,C)",
+   "tree": "(A (B) (B) (B) (C))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 3,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "rs_plus_then_c_1",
+   "pattern": "/A/(<G1:B+>,C)",
+   "tree": "(A (B) (C))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "rs_plus_then_c_0",
+   "pattern": "/A/(<G1:B+>,C)",
+   "tree": "(A (C))",
+   "match": false,
+   "captures": []
+  },
+  {
+   "name": "rs_nested_descent_end",
+   "pattern": "/A/(<G1:B/<G2:C+>>)",
+   "tree": "(A (B (C) (C)))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "G1",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": [
+      {
+       "symbol": "G2",
+       "path": [
+        1,
+        1
+       ],
+       "siblings": 2,
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "js_backtrack_keep",
+   "pattern": "/TASK/(<c:COMMENT+>,STATUS)",
+   "tree": "(TASK (COMMENT) (COMMENT) (STATUS))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "c",
+     "path": [
+      1
+     ],
+     "siblings": 2,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "js_repeated_group",
+   "pattern": "/TASK/(<x:COMMENT|STATUS>)+",
+   "tree": "(TASK (COMMENT) (COMMENT) (STATUS))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "x",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    },
+    {
+     "symbol": "x",
+     "path": [
+      2
+     ],
+     "siblings": 1,
+     "children": []
+    },
+    {
+     "symbol": "x",
+     "path": [
+      3
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ],
+   "c_reference": "match x@/1x1[x@/2x1 x@/3x1]"
+  },
+  {
+   "name": "js_zero_width",
+   "pattern": "/TASK/<c:COMMENT*>",
+   "tree": "(TASK (B))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "c",
+     "path": [
+      1
+     ],
+     "siblings": 0,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "js_not_covers",
+   "pattern": "/TASK/<g:~TITLE>",
+   "tree": "(TASK (A (COMMENT) (COMMENT)) (B))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ],
+   "c_reference": "C hangs (no StateNot case in __t_match)"
+  },
+  {
+   "name": "js_end_null",
+   "pattern": "/TASK/<c:COMMENT+>",
+   "tree": "(TASK (COMMENT) (COMMENT) (STATUS))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "c",
+     "path": [
+      1
+     ],
+     "siblings": 2,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "js_end_of_parent",
+   "pattern": "/TASK/<c:COMMENT+>",
+   "tree": "(TASK (COMMENT) (COMMENT))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "c",
+     "path": [
+      1
+     ],
+     "siblings": 2,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "js_body_descends",
+   "pattern": "/TASK/<g:A/COMMENT+>",
+   "tree": "(TASK (A (COMMENT) (COMMENT)) (B))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "js_nested_in_descent",
+   "pattern": "/TASK/<g:A/<c:COMMENT+>>",
+   "tree": "(TASK (A (COMMENT) (COMMENT)) (B))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": [
+      {
+       "symbol": "c",
+       "path": [
+        1,
+        1
+       ],
+       "siblings": 2,
+       "children": []
+      }
+     ]
+    }
+   ],
+   "c_reference": "match g@/1x2[c@/1/1x2]"
+  },
+  {
+   "name": "js_walk_repeat",
+   "pattern": "/%<c:COMMENT+>",
+   "tree": "(TASK (A (COMMENT) (COMMENT)) (B))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "c",
+     "path": [
+      1,
+      1
+     ],
+     "siblings": 2,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "js_deep_any",
+   "pattern": "/TASK/(DEEP/<g:DEEPER/.*>,A)",
+   "tree": "(TASK (DEEP (DEEPER (A) (B)) (C)) (A (COMMENT)) (B))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1,
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ],
+   "c_reference": "no match"
+  },
+  {
+   "name": "js_deep_star",
+   "pattern": "/TASK/(DEEP/<g:DEEPER/A*>,A)",
+   "tree": "(TASK (DEEP (DEEPER (A) (B)) (C)) (A (COMMENT)) (B))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1,
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ],
+   "c_reference": "no match"
+  },
+  {
+   "name": "js_deep_q",
+   "pattern": "/TASK/(DEEP/<g:DEEPER/A?>,A)",
+   "tree": "(TASK (DEEP (DEEPER (A) (B)) (C)) (A (COMMENT)) (B))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1,
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ],
+   "c_reference": "no match"
+  },
+  {
+   "name": "js_deep_seq",
+   "pattern": "/TASK/(DEEP/<g:DEEPER/(A,B)>,A)",
+   "tree": "(TASK (DEEP (DEEPER (A) (B)) (C)) (A (COMMENT)) (B))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1,
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ],
+   "c_reference": "no match"
+  },
+  {
+   "name": "js_descend_then_sibling",
+   "pattern": "/TASK/(<g:A/COMMENT+>,<h:B>)",
+   "tree": "(TASK (A (COMMENT) (COMMENT)) (B))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    },
+    {
+     "symbol": "h",
+     "path": [
+      2
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ],
+   "c_reference": "match g@/1x1[h@/2x1]"
+  },
+  {
+   "name": "js_subtree_rel",
+   "pattern": "/DEEP/<g:DEEPER/(A,B)>",
+   "tree": "(TASK (DEEP (DEEPER (A) (B)) (C)) (A (COMMENT)) (B))",
+   "subtree": [
+    1
+   ],
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ],
+   "c_reference": "match g@/1/1x1"
+  },
+  {
+   "name": "js_subtree_two",
+   "pattern": "/DEEP/(<g:DEEPER>,<h:C>)",
+   "tree": "(TASK (DEEP (DEEPER (A) (B)) (C)) (A (COMMENT)) (B))",
+   "subtree": [
+    1
+   ],
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    },
+    {
+     "symbol": "h",
+     "path": [
+      2
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ],
+   "c_reference": "match g@/1/1x1[h@/1/2x1]"
+  },
+  {
+   "name": "js_subtree_walk",
+   "pattern": "/%<c:COMMENT>",
+   "tree": "(TASK (DEEP (DEEPER (A) (B)) (C)) (A (COMMENT)) (B))",
+   "subtree": [
+    2
+   ],
+   "match": true,
+   "captures": [
+    {
+     "symbol": "c",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ],
+   "c_reference": "match c@/2/1x1"
+  },
+  {
+   "name": "js_subtree_walk_group",
+   "pattern": "/%<g:DEEPER/(A,B)>",
+   "tree": "(TASK (DEEP (DEEPER (A) (B)) (C)) (A (COMMENT)) (B))",
+   "subtree": [
+    1
+   ],
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ],
+   "c_reference": "match g@/1/1x1"
+  },
+  {
+   "name": "x_zero_width_mid",
+   "pattern": "/TASK/(<g:B*>,A)",
+   "tree": "(TASK (A))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1
+     ],
+     "siblings": 0,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "x_zero_width_end",
+   "pattern": "/TASK/(A,<g:B*>)",
+   "tree": "(TASK (A))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      2
+     ],
+     "siblings": 0,
+     "children": []
+    }
+   ],
+   "c_reference": "no match"
+  },
+  {
+   "name": "x_q_zero_width",
+   "pattern": "/TASK/(<g:B?>,A)",
+   "tree": "(TASK (A))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1
+     ],
+     "siblings": 0,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "x_not_end",
+   "pattern": "/TASK/(A,<g:~B>)",
+   "tree": "(TASK (A) (C))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      2
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ],
+   "c_reference": "C hangs (no StateNot case in __t_match)"
+  },
+  {
+   "name": "x_not_last_fails",
+   "pattern": "/TASK/(A,<g:~B>)",
+   "tree": "(TASK (A))",
+   "match": false,
+   "captures": []
+  },
+  {
+   "name": "x_not_in_seq_group",
+   "pattern": "/TASK/<g:A,~B>",
+   "tree": "(TASK (A) (C) (D))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1
+     ],
+     "siblings": 2,
+     "children": []
+    }
+   ],
+   "c_reference": "C hangs (no StateNot case in __t_match)"
+  },
+  {
+   "name": "x_descend_not_last",
+   "pattern": "/TASK/<g:A/COMMENT>",
+   "tree": "(TASK (A (COMMENT) (COMMENT)) (B))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "x_descend_last_child",
+   "pattern": "/TASK/(B,<g:A/COMMENT>)",
+   "tree": "(TASK (B) (A (COMMENT)))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      2
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "x_group_after_descent_end",
+   "pattern": "/TASK/(A/<g:COMMENT+>)",
+   "tree": "(TASK (A (COMMENT) (COMMENT)))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1,
+      1
+     ],
+     "siblings": 2,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "x_or_groups",
+   "pattern": "/TASK/(<g:A>|<h:B>)",
+   "tree": "(TASK (B))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "h",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "x_inner_zero_width",
+   "pattern": "/TASK/<g:A,<h:B*>>",
+   "tree": "(TASK (A) (C))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": [
+      {
+       "symbol": "h",
+       "path": [
+        2
+       ],
+       "siblings": 0,
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ctl_deep_nogroup",
+   "pattern": "/TASK/(DEEP/DEEPER/.*,A)",
+   "tree": "(TASK (DEEP (DEEPER (A) (B)) (C)) (A (COMMENT)) (B))",
+   "match": true,
+   "captures": []
+  },
+  {
+   "name": "ctl_descend_nogroup",
+   "pattern": "/TASK/(A/COMMENT+,B)",
+   "tree": "(TASK (A (COMMENT) (COMMENT)) (B))",
+   "match": true,
+   "captures": []
+  },
+  {
+   "name": "ctl_group_then_sibling",
+   "pattern": "/TASK/(<g:A/COMMENT+>,B)",
+   "tree": "(TASK (A (COMMENT) (COMMENT)) (B))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ]
+  },
+  {
+   "name": "x_zero_width_empty_q",
+   "pattern": "/TASK/<g:A?>",
+   "tree": "(TASK)",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1
+     ],
+     "siblings": 0,
+     "children": []
+    }
+   ],
+   "c_reference": "no match"
+  },
+  {
+   "name": "x_subtree_walk_confined",
+   "pattern": "/%<c:COMMENT>",
+   "tree": "(TASK (DEEP (DEEPER (A) (B)) (C)) (A (COMMENT)) (B))",
+   "subtree": [
+    1
+   ],
+   "match": false,
+   "captures": []
+  },
+  {
+   "name": "x_subtree_not_root",
+   "pattern": "/A/<g:~B>",
+   "tree": "(TASK (DEEP) (A (C) (B)))",
+   "subtree": [
+    2
+   ],
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ],
+   "c_reference": "C hangs (no StateNot case in __t_match)"
+  },
+  {
+   "name": "x_walk_no_escape",
+   "pattern": "/TASK/A/(%<g:D>)",
+   "tree": "(TASK (A (C)) (B (D)))",
+   "match": false,
+   "captures": []
+  },
+  {
+   "name": "x_subtree_no_sibling_escape",
+   "pattern": "/(A,B)",
+   "tree": "(TASK (A) (B))",
+   "subtree": [
+    1
+   ],
+   "match": false,
+   "captures": []
+  },
+  {
+   "name": "x_root_sequence",
+   "pattern": "/(A,B)",
+   "tree": "(A)",
+   "match": false,
+   "captures": []
+  },
+  {
+   "name": "x_walk_in_child",
+   "pattern": "/TASK/A/(%<g:C>)",
+   "tree": "(TASK (A (C)) (B (D)))",
+   "match": true,
+   "captures": [
+    {
+     "symbol": "g",
+     "path": [
+      1,
+      1
+     ],
+     "siblings": 1,
+     "children": []
+    }
+   ]
+  }
+ ]
+}

@@ -640,14 +640,10 @@ where F: Fn(&str) -> Option<SemanticID>
     /// Parse the body after a '/' for children.
     /// With parens: full expression. Without parens: single factor only.
     fn parse_children_body(&mut self) -> Result<NodeId, String> {
-        if self.peek() == Some(b'(') {
-            self.expect(b'(')?;
-            let inner = self.parse_or()?;
-            self.expect(b')')?;
-            Ok(inner)
-        } else {
-            self.parse_factor()
-        }
+        // A parenthesized child list is a factor too, so a quantifier after
+        // it binds to the children: `/A/(B)+` is A with one-or-more B
+        // children, as in C and ceptr-js (not one-or-more A).
+        self.parse_factor()
     }
 }
 

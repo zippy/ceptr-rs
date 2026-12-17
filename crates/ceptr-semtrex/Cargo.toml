@@ -7,3 +7,6 @@ license = "GPL-3.0"
 
 [dependencies]
 ceptr-tree = { path = "../ceptr-tree" }
+
+[dev-dependencies]
+serde_json = "1"

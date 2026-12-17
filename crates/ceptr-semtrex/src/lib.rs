@@ -173,6 +173,42 @@ mod tests {
         node
     }
 
+    /// Parse a semtrex pattern from text into a fresh tree, resolving the
+    /// same test symbols as the hand-built patterns. Returns (tree, root).
+    fn stx(pattern: &str) -> (Tree, NodeId) {
+        use crate::parser::parse_semtrex;
+
+        let resolve = |name: &str| -> Option<SemanticID> {
+            match name {
+                "sy0" => Some(SY0),
+                "sy1" => Some(SY1),
+                "sy2" => Some(SY2),
+                "sy3" => Some(SY3),
+                "sy4" => Some(SY4),
+                "sy11" => Some(SY11),
+                "sy21" => Some(SY21),
+                "sy22" => Some(SY22),
+                "sy99" => Some(SY99),
+                "sy111" => Some(SY111),
+                "TEST_STR_SYMBOL" => Some(TEST_STR_SYMBOL),
+                "TEST_INT_SYMBOL" => Some(TEST_INT_SYMBOL),
+                "TEST_GROUP_SYMBOL1" => Some(TEST_GROUP_SYMBOL1),
+                "TEST_GROUP_SYMBOL2" => Some(TEST_GROUP_SYMBOL2),
+                "A" => Some(A),
+                "B" => Some(B),
+                "C" => Some(C),
+                "D" => Some(D),
+                "E" => Some(E),
+                _ => ceptr_tree::base_defs::base_def_name_to_id(name),
+            }
+        };
+
+        let mut st = Tree::new();
+        let root = parse_semtrex(&mut st, pattern, &resolve)
+            .unwrap_or_else(|e| panic!("Failed to parse '{}': {}", pattern, e));
+        (st, root)
+    }
+
     // Maps to testMatchTrees (semtrex_spec.h:108)
     #[test]
     fn test_match_trees() {
@@ -414,6 +450,242 @@ mod tests {
         let r = result.unwrap();
         assert_eq!(r.groups.len(), 1);
         assert!(semeq(r.groups[0].symbol, TEST_STR_SYMBOL));
+    }
+
+    // Maps to the group-with-repetition cases in testMatchGroup
+    // (semtrex_spec.h:392-473). A capture group whose body contains a
+    // repetition must still record the group, its path, and sibling count.
+    #[test]
+    fn test_match_group_repetition() {
+        // /A/(<TEST_GROUP_SYMBOL1:B+>) on (A (B) (B)) — group containing '+'.
+        // This case stays hand-built next to its parsed twin so the matcher
+        // test does not depend on the parser alone.
+        let mut st = Tree::new();
+        let a = sl(&mut st, None, A);
+        let seq = st.new_child(a, SEMTREX_SEQUENCE);
+        let g = st.new_child(seq, SEMTREX_GROUP);
+        *st.surface_mut(g) = Surface::Symbol(TEST_GROUP_SYMBOL1);
+        let plus = st.new_child(g, SEMTREX_ONE_OR_MORE);
+        sl(&mut st, Some(plus), B);
+
+        let (stp, ap) = stx("/A/(<TEST_GROUP_SYMBOL1:B+>)");
+
+        let mut dt = Tree::new();
+        let r = dt.new_root(A);
+        dt.new_child(r, B);
+        dt.new_child(r, B);
+
+        let m = matcher::t_matchr(&st, a, &dt, r).unwrap();
+        let mp = matcher::t_matchr(&stp, ap, &dt, r).unwrap();
+        assert_eq!(format!("{:?}", m), format!("{:?}", mp));
+        assert_eq!(mp.groups.len(), 1);
+        assert!(semeq(mp.groups[0].symbol, TEST_GROUP_SYMBOL1));
+        assert_eq!(mp.groups[0].path, vec![1]);
+        assert_eq!(mp.groups[0].sibling_count, 2);
+
+        // /A/(<TEST_GROUP_SYMBOL1:B*>) on same tree — '*' inside group, n matches
+        let (st, a) = stx("/A/(<TEST_GROUP_SYMBOL1:B*>)");
+
+        let m = matcher::t_matchr(&st, a, &dt, r).unwrap();
+        assert_eq!(m.groups.len(), 1);
+        assert_eq!(m.groups[0].path, vec![1]);
+        assert_eq!(m.groups[0].sibling_count, 2);
+
+        // <TEST_GROUP_SYMBOL1:B*> on (A (C)) — zero matching children.
+        // The group still opens (child 1 exists) but captures 0 siblings;
+        // C reports SEMTREX_MATCH_SIBLINGS_COUNT:0 (semtrex.c __fix).
+        let mut dt0 = Tree::new();
+        let r0 = dt0.new_root(A);
+        dt0.new_child(r0, C);
+        let m = matcher::t_matchr(&st, a, &dt0, r0).unwrap();
+        assert_eq!(m.groups[0].path, vec![1]);
+        assert_eq!(m.groups[0].sibling_count, 0);
+
+        // /A/(<TEST_GROUP_SYMBOL1:.*>) on (A (B) (C) (D)) — '.*' inside group
+        let (st, a) = stx("/A/(<TEST_GROUP_SYMBOL1:.*>)");
+
+        let mut dt3 = Tree::new();
+        let r3 = dt3.new_root(A);
+        dt3.new_child(r3, B);
+        dt3.new_child(r3, C);
+        dt3.new_child(r3, D);
+
+        let m = matcher::t_matchr(&st, a, &dt3, r3).unwrap();
+        assert_eq!(m.groups.len(), 1);
+        assert_eq!(m.groups[0].path, vec![1]);
+        assert_eq!(m.groups[0].sibling_count, 3);
+
+        // /A/(<TEST_GROUP_SYMBOL1:.+>) — same for '.+'
+        let (st, a) = stx("/A/(<TEST_GROUP_SYMBOL1:.+>)");
+
+        let m = matcher::t_matchr(&st, a, &dt3, r3).unwrap();
+        assert_eq!(m.groups.len(), 1);
+        assert_eq!(m.groups[0].path, vec![1]);
+        assert_eq!(m.groups[0].sibling_count, 3);
+
+        // '.+' inside a group on (A) — group open fails on missing node
+        let mut dt_empty = Tree::new();
+        let re = dt_empty.new_root(A);
+        assert!(matcher::t_matchr(&st, a, &dt_empty, re).is_none());
+    }
+
+    // A repeated group body followed by more siblings must backtrack to a
+    // shorter capture while preserving the group (semtrex_spec.h:435-450).
+    #[test]
+    fn test_match_group_repetition_then_sibling() {
+        // /A/(<TEST_GROUP_SYMBOL1:B+>,C)
+        let (st, a) = stx("/A/(<TEST_GROUP_SYMBOL1:B+>,C)");
+
+        // (A (B) (B) (C)) — group captures the two B's, C matches after
+        let mut dt = Tree::new();
+        let r = dt.new_root(A);
+        dt.new_child(r, B);
+        dt.new_child(r, B);
+        dt.new_child(r, C);
+
+        let m = matcher::t_matchr(&st, a, &dt, r).unwrap();
+        assert_eq!(m.groups.len(), 1);
+        assert_eq!(m.groups[0].path, vec![1]);
+        assert_eq!(m.groups[0].sibling_count, 2);
+
+        // (A (B) (B) (B) (C)) — three B's
+        let mut dt2 = Tree::new();
+        let r2 = dt2.new_root(A);
+        dt2.new_child(r2, B);
+        dt2.new_child(r2, B);
+        dt2.new_child(r2, B);
+        dt2.new_child(r2, C);
+
+        let m = matcher::t_matchr(&st, a, &dt2, r2).unwrap();
+        assert_eq!(m.groups[0].sibling_count, 3);
+
+        // (A (B) (C)) — single B
+        let mut dt3 = Tree::new();
+        let r3 = dt3.new_root(A);
+        dt3.new_child(r3, B);
+        dt3.new_child(r3, C);
+
+        let m = matcher::t_matchr(&st, a, &dt3, r3).unwrap();
+        assert_eq!(m.groups[0].sibling_count, 1);
+
+        // (A (C)) — '+' needs at least one B, no match
+        let mut dt4 = Tree::new();
+        let r4 = dt4.new_root(A);
+        dt4.new_child(r4, C);
+        assert!(matcher::t_matchr(&st, a, &dt4, r4).is_none());
+
+        // Repetition outside a group produces no captures at all
+        // /A/(B*,C) on (A (B) (B) (C))
+        let (st5, a5) = stx("/A/(B*,C)");
+
+        let m = matcher::t_matchr(&st5, a5, &dt, r).unwrap();
+        assert_eq!(m.groups.len(), 0);
+    }
+
+    // Nested groups where the inner group is inside or contains a
+    // repetition (semtrex_spec.h:392-431).
+    #[test]
+    fn test_match_group_nested_repetition() {
+        let mut dt = Tree::new();
+        let data = make_test_tree(&mut dt);
+
+        // /TEST_STR_SYMBOL/(<TEST_GROUP_SYMBOL1:.*,<TEST_GROUP_SYMBOL2:.>>,sy4)
+        // — repetition inside the outer group, inner group after it
+        let (st, s) = stx("/TEST_STR_SYMBOL/(<TEST_GROUP_SYMBOL1:.*,<TEST_GROUP_SYMBOL2:.>>,sy4)");
+
+        let m = matcher::t_matchr(&st, s, &dt, data).unwrap();
+        assert_eq!(m.groups.len(), 1);
+        let g1 = &m.groups[0];
+        assert!(semeq(g1.symbol, TEST_GROUP_SYMBOL1));
+        assert_eq!(g1.path, vec![1]);
+        assert_eq!(g1.sibling_count, 3);
+        assert_eq!(g1.children.len(), 1);
+        assert!(semeq(g1.children[0].symbol, TEST_GROUP_SYMBOL2));
+        assert_eq!(g1.children[0].path, vec![3]);
+        assert_eq!(g1.children[0].sibling_count, 1);
+
+        // /TEST_STR_SYMBOL/(<TEST_GROUP_SYMBOL1:<TEST_GROUP_SYMBOL2:.>*>,sy4)
+        // — the inner group itself is repeated; C expects one
+        // TEST_GROUP_SYMBOL2 child per iteration (paths /1 /2 /3)
+        let (st, s) = stx("/TEST_STR_SYMBOL/(<TEST_GROUP_SYMBOL1:<TEST_GROUP_SYMBOL2:.>*>,sy4)");
+
+        let m = matcher::t_matchr(&st, s, &dt, data).unwrap();
+        assert_eq!(m.groups.len(), 1);
+        let g1 = &m.groups[0];
+        assert_eq!(g1.path, vec![1]);
+        assert_eq!(g1.sibling_count, 3);
+        assert_eq!(g1.children.len(), 3);
+        for (i, child) in g1.children.iter().enumerate() {
+            assert!(semeq(child.symbol, TEST_GROUP_SYMBOL2));
+            assert_eq!(child.path, vec![(i + 1) as i32]);
+            assert_eq!(child.sibling_count, 1);
+        }
+
+        // /A/(<TEST_GROUP_SYMBOL1:B/<TEST_GROUP_SYMBOL2:C+>>) on
+        // (A (B (C) (C))) — after the inner group closes, the outer group's
+        // close sees no node at the deeper cursor [1,3]; C's __fix falls
+        // back to the parent child count.
+        let (st, a) = stx("/A/(<TEST_GROUP_SYMBOL1:B/<TEST_GROUP_SYMBOL2:C+>>)");
+
+        let mut dt2 = Tree::new();
+        let r2 = dt2.new_root(A);
+        let b2 = dt2.new_child(r2, B);
+        dt2.new_child(b2, C);
+        dt2.new_child(b2, C);
+
+        let m = matcher::t_matchr(&st, a, &dt2, r2).unwrap();
+        assert_eq!(m.groups.len(), 1);
+        let g1 = &m.groups[0];
+        assert!(semeq(g1.symbol, TEST_GROUP_SYMBOL1));
+        assert_eq!(g1.path, vec![1]);
+        assert_eq!(g1.sibling_count, 1);
+        assert_eq!(g1.children.len(), 1);
+        assert!(semeq(g1.children[0].symbol, TEST_GROUP_SYMBOL2));
+        assert_eq!(g1.children[0].path, vec![1, 1]);
+        assert_eq!(g1.children[0].sibling_count, 2);
+
+        // /TEST_STR_SYMBOL/(.*,<TEST_GROUP_SYMBOL1:sy3,sy4>) — group
+        // includes the final sibling, preceded by a repetition outside
+        // the group
+        let (st, s) = stx("/TEST_STR_SYMBOL/(.*,<TEST_GROUP_SYMBOL1:sy3,sy4>)");
+
+        let m = matcher::t_matchr(&st, s, &dt, data).unwrap();
+        assert_eq!(m.groups.len(), 1);
+        assert_eq!(m.groups[0].path, vec![3]);
+        assert_eq!(m.groups[0].sibling_count, 2);
+    }
+
+    // Maps to testMatchGroupMulti (semtrex_spec.h:475): groups inside an
+    // OR inside a '+' each record a separate match child.
+    #[test]
+    fn test_match_group_multi() {
+        // /<TEST_GROUP_SYMBOL1:ASCII_CHARS/((<TEST_GROUP_SYMBOL2:ASCII_CHAR='/'>|<TEST_INT_SYMBOL:ASCII_CHAR='('>)+)>
+        // (the original C notation writes the group root as
+        // <G1:/ASCII_CHARS/...>; parse_semtrex wants the leading '/' only
+        // once, at the start of the pattern)
+        let (st, ts) = stx("/<TEST_GROUP_SYMBOL1:ASCII_CHARS/((<TEST_GROUP_SYMBOL2:ASCII_CHAR='/'>|<TEST_INT_SYMBOL:ASCII_CHAR='('>)+)>");
+
+        // data: ASCII_CHARS('/', '(', '(')
+        let mut dt = Tree::new();
+        let s = dt.new_root(ASCII_CHARS);
+        dt.new_char(s, ASCII_CHAR, b'/');
+        dt.new_char(s, ASCII_CHAR, b'(');
+        dt.new_char(s, ASCII_CHAR, b'(');
+
+        let m = matcher::t_matchr(&st, ts, &dt, s).unwrap();
+        assert_eq!(m.groups.len(), 1);
+        let top = &m.groups[0];
+        assert!(semeq(top.symbol, TEST_GROUP_SYMBOL1));
+        assert_eq!(top.path, Vec::<i32>::new());
+        assert_eq!(top.sibling_count, 1);
+        assert_eq!(top.children.len(), 3);
+        assert!(semeq(top.children[0].symbol, TEST_GROUP_SYMBOL2));
+        assert_eq!(top.children[0].path, vec![1]);
+        assert_eq!(top.children[0].sibling_count, 1);
+        assert!(semeq(top.children[1].symbol, TEST_INT_SYMBOL));
+        assert_eq!(top.children[1].path, vec![2]);
+        assert!(semeq(top.children[2].symbol, TEST_INT_SYMBOL));
+        assert_eq!(top.children[2].path, vec![3]);
     }
 
     // Maps to testMatchLiteralValue (semtrex_spec.h:520)
